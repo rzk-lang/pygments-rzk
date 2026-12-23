@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## v0.1.7 — 2026-12-23
+
+### Highlighting ([#4](https://github.com/rzk-lang/pygments-rzk/pull/4))
+
+- Highlight `#data` declarations, `match` branches, and ASCII and Unicode operators such as `=>` and `⇒`.
+- Distinguish variables in the tope of a shape restriction such as `(t : 2 | t ≡ 0₂)`. Highlight named holes such as `?goal` as a single token.
+- Highlight `mod` as a keyword. This prevents [mkdocs-plugin-rzk](https://github.com/rzk-lang/mkdocs-plugin-rzk) from creating a definition link for each occurrence.
+- Treat `𝒰` and `⋆` as ordinary identifiers, in line with the [Rzk grammar](https://github.com/rzk-lang/rzk/blob/44846bfb/rzk/grammar/Syntax.cf).
+- Preserve blank lines after `#lang` and recognise line comments at the end of a file without a final newline.
+
+### Packaging
+
+- Include the tests and their Rzk fixtures in the source distribution. The wheel no longer installs a top-level `tests` package.
+
 ## v0.1.6 — 2026-05-31
 
 Major changes:

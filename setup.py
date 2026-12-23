@@ -4,7 +4,7 @@ from setuptools import setup
 
 setup(
     name='pygments-rzk',
-    version='0.1.6',
+    version='0.1.7',
     description='Pygments lexer for Rzk language (of proof assistant for synthetic ∞-categories).',
     long_description=open('README.md').read(),
     long_description_content_type='text/markdown',
