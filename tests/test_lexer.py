@@ -1,11 +1,4 @@
-"""Tests that each Rzk syntax feature gets the expected Pygments token.
-
-Each test lexes a small hand-written snippet and asserts that a specific
-(token-type, value) pair appears in the output. The final two tests run the
-lexer over fixture files extracted from sHoTT (regular + lishy2/diruniv modal
-branch) and check that no Error tokens are produced and that the expected
-feature tokens are present.
-"""
+"""Tests for Rzk syntax highlighting and regressions in the Pygments lexer."""
 
 from pathlib import Path
 
@@ -15,10 +8,9 @@ from pygments.token import (
     Generic,
     Keyword,
     Name,
-    Number,
+    Operator,
     Punctuation,
     String,
-    Text,
     Token,
 )
 
@@ -29,22 +21,20 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def lex(src):
-    """Tokenise `src` and return a list of (token-type, value) pairs."""
     return list(RzkLexer().get_tokens(src))
 
 
-# ---------------------------------------------------------------------------
-# Comments
-# ---------------------------------------------------------------------------
+def _comment_text(tokens):
+    return "".join(v for t, v in tokens if t is Comment.Multiline)
+
 
 def test_line_comment():
     assert (Comment, "-- a line comment\n") in lex("-- a line comment\n")
 
 
-def _comment_text(tokens):
-    """The block-comment rule emits open/body/close as separate tokens; this
-    joins all consecutive Comment.Multiline tokens back into one string."""
-    return "".join(v for t, v in tokens if t is Comment.Multiline)
+def test_line_comment_at_eof():
+    src = "-- no final newline"
+    assert list(RzkLexer().get_tokens_unprocessed(src)) == [(0, Comment, src)]
 
 
 def test_block_comment_single_line():
@@ -53,144 +43,163 @@ def test_block_comment_single_line():
 
 def test_block_comment_multi_line():
     src = "{- line one\nline two -}\n"
-    assert _comment_text(lex(src)) == "{- line one\nline two -}"
+    assert _comment_text(lex(src)) == src.rstrip("\n")
 
 
 def test_block_comment_with_inner_braces():
     src = "{- with {nested braces} inside -}\n"
-    assert _comment_text(lex(src)) == "{- with {nested braces} inside -}"
+    assert _comment_text(lex(src)) == src.rstrip("\n")
 
-
-# ---------------------------------------------------------------------------
-# Top-level directives
-# ---------------------------------------------------------------------------
 
 def test_lang_directive():
     tokens = lex("#lang rzk-1\n")
     assert (Name.Decorator, "#lang") in tokens
-    assert (String, "rzk-1") in tokens
+    assert (Name.Namespace, "rzk-1") in tokens
 
 
 @pytest.mark.parametrize(
     "directive",
-    ["#check", "#compute", "#compute-whnf", "#compute-nf", "#set-option", "#unset-option"],
+    [
+        "#check", "#compute", "#compute-whnf", "#compute-nf",
+        "#set-option", "#unset-option", "#assume", "#variable", "#variables",
+        "#def", "#define", "#postulate", "#data", "#section", "#end",
+    ],
 )
-def test_check_compute_set_option_directives(directive):
+def test_directives(directive):
     assert (Name.Decorator, directive) in lex(f"{directive} foo\n")
-
-
-def test_section_and_end():
-    tokens = lex("#section foo\n#end foo\n")
-    assert (Name.Decorator, "#section") in tokens
-    assert (Name.Decorator, "#end") in tokens
-
-
-@pytest.mark.parametrize("directive", ["#assume", "#variable", "#variables"])
-def test_assume_variable_directives(directive):
-    assert (Keyword.Reserved, directive) in lex(f"{directive} x y : A\n")
+    assert (Name.Decorator, directive) in lex(directive)
+    assert (Name.Decorator, directive) in lex(f"  {directive} foo")
 
 
 @pytest.mark.parametrize("directive", ["#def", "#define", "#postulate"])
-def test_def_define_postulate(directive):
+def test_definition_names(directive):
     tokens = lex(f"{directive} foo : U\n")
-    assert (Keyword.Reserved, directive) in tokens
     assert (Name.Function, "foo") in tokens
+
+
+def test_command_prefix_is_not_a_command():
+    assert not any(t is Name.Decorator for t, _ in lex("#checklist #endless"))
+
+
+def test_data_name():
+    assert (Name.Class, "nat") in lex("#data nat := zero | suc (n : nat)\n")
+
+
+def test_section_names():
+    src = "#section foo\n#end foo\n"
+    tokens = lex(src)
+    assert tokens.count((Name.Namespace, "foo")) == 2
+    assert "".join(v for _, v in tokens) == src
 
 
 def test_define_with_uses_clause():
     tokens = lex("#define foo uses (A x) : U\n")
-    assert (Keyword.Reserved, "#define") in tokens
     assert (Name.Function, "foo") in tokens
     assert (Keyword, "uses") in tokens
 
 
-# ---------------------------------------------------------------------------
-# Built-in types and constants
-# ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize("kw", ["CUBE", "TOPE", "U", "Unit", "𝒰"])
-def test_universe_types(kw):
-    assert (Keyword.Type, kw) in lex(f"foo : {kw}\n")
+@pytest.mark.parametrize("ty", ["U", "CUBE", "TOPE", "Unit"])
+def test_universe_types(ty):
+    assert (Keyword.Type, ty) in lex(f"foo : {ty}\n")
 
 
-@pytest.mark.parametrize("kw", ["1", "2", "Sigma", "∑", "Σ"])
-def test_cube_and_sigma_types(kw):
-    assert (Keyword.Type, kw) in lex(f"foo : {kw} bar\n")
-
-
-@pytest.mark.parametrize("op", ["===", "≡", "<=", "≤", r"\/", "∨", r"/\\".replace("\\\\", "\\"), "∧"])
-def test_tope_operators(op):
-    assert (String.Other, op) in lex(f"x {op} y\n")
+@pytest.mark.parametrize("ty", ["1", "2", "II", "𝕀", "Sigma", "∑", "Σ"])
+def test_cube_and_sigma_types(ty):
+    assert (Keyword.Type, ty) in lex(f"foo : {ty} bar\n")
 
 
 @pytest.mark.parametrize(
-    "const", ["⊤", "⊥", "*_1", "*₁", "⋆", "0_2", "0₂", "1_2", "1₂", "TOP", "BOT"]
+    "const",
+    [
+        "⊤", "⊥", "TOP", "BOT", "*_1", "*₁", "unit",
+        "0_2", "0₂", "1_2", "1₂", "0_I", "0ᵢ", "1_I", "1ᵢ",
+    ],
 )
 def test_constants(const):
-    assert (Number, const) in lex(f" {const} \n")
+    assert (Name.Constant, const) in lex(f" {const} \n")
 
 
 @pytest.mark.parametrize(
     "fn",
     [
-        "recOR", "recBOT", "idJ", "refl", "first", "second", "π₁", "π₂", "unit",
-        "invᵒᵖ", "uninvᵒᵖ", "flipᵒᵖ", "unflipᵒᵖ",
+        "recOR", "recBOT", "idJ", "refl", "first", "second", "π₁", "π₂",
+        "sup", "inf", "invᵒᵖ", "uninvᵒᵖ", "flipᵒᵖ", "unflipᵒᵖ",
         "inv_op", "uninv_op", "flip_op", "unflip_op",
     ],
 )
 def test_builtin_functions(fn):
-    assert (String, fn) in lex(f"foo := {fn} x\n")
+    assert (Name.Builtin, fn) in lex(f"foo := {fn} x\n")
 
 
-def test_as_keyword():
-    assert (Keyword.Reserved, "as") in lex("foo as bar\n")
+def test_refl_with_explicit_term():
+    assert (Name.Builtin, "refl") in lex("refl_{x : A}\n")
 
 
-# ---------------------------------------------------------------------------
-# Modal extensions
-# ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize("m", ["♭", "♯", "ᵒᵖ"])
-def test_modalities_unicode(m):
-    assert (Name.Decorator, m) in lex(f"foo : {m} A\n")
-
-
-@pytest.mark.parametrize("m", ["_b", "_#", "_op", "_id"])
-def test_modalities_ascii(m):
-    assert (Name.Decorator, m) in lex(f"foo : {m} A\n")
+@pytest.mark.parametrize(
+    "op",
+    [
+        ":=", ":", "->", "→", "|->", "↦", "=_{", "=", "*", "×",
+        "===", "≡", "<=", "≤", "/\\", r"\/", "∧", "∨", "=>", "⇒",
+        "⊔", "⊓", "\\", "|", "/",
+    ],
+)
+def test_operators(op):
+    assert (Operator, op) in lex(f"x {op} y\n")
 
 
-def test_modal_type_brackets():
-    tokens = lex("foo : <| ♭ | A |>\n")
-    assert (Punctuation, "<|") in tokens
-    assert (Punctuation, "|>") in tokens
+@pytest.mark.parametrize("keyword", ["uses", "as", "let", "in", "mod", "match", "into", "eliminate", "compute", "with"])
+def test_keywords(keyword):
+    assert (Keyword, keyword) in lex(f"foo {keyword} bar\n")
 
 
-def test_mod_application():
-    assert (Name.Function, "mod") in lex("foo := mod ♭ x\n")
+@pytest.mark.parametrize("first", ["let", "eliminate", "compute"])
+def test_compound_keywords(first):
+    second = {"let": "mod", "eliminate": "with", "compute": "with"}[first]
+    tokens = lex(f"{first} {second}\n")
+    assert (Keyword, first) in tokens
+    assert (Keyword, second) in tokens
 
 
-def test_let_mod():
-    assert (Keyword, "let mod") in lex("foo := let mod ♭ x := y in z\n")
+def test_keyword_prefix_inside_identifier():
+    tokens = lex("match-into A.B covariant? is-refl\n")
+    for name in ("match-into", "A.B", "covariant?", "is-refl"):
+        assert (Name, name) in tokens
+    assert not any(t is Keyword for t, _ in tokens)
 
 
-# ---------------------------------------------------------------------------
-# Other special syntax
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("m", ["♭", "♯", "ᵒᵖ", "_b", "_#", "_op", "_id"])
+def test_modalities(m):
+    assert (Name.Attribute, m) in lex(f"foo : {m} A\n")
 
-def test_let_and_in_keywords():
-    tokens = lex("foo := let x := y in z\n")
-    assert (Keyword, "let") in tokens
-    assert (Keyword, "in") in tokens
+
+@pytest.mark.parametrize("m", ["♭", "♯", "ᵒᵖ", "_b", "_#", "_op", "_id"])
+def test_modal_colons(m):
+    assert (Name.Attribute, f":{m}") in lex(f"(x :{m} A)\n")
 
 
 def test_extract_is_flagged_as_warning():
-    """$extract$ is internal; the lexer marks it Generic.Error so themes warn."""
     assert (Generic.Error, "$extract$") in lex("foo := $extract$ ♭ x\n")
 
 
-def test_hole():
-    assert (Name.Builtin.Pseudo, "?") in lex("foo := ?\n")
+def test_anonymous_hole():
+    assert (Name.Label, "?") in lex("foo := ?\n")
+
+
+def test_named_hole_is_one_token():
+    tokens = lex("foo := ?goal\n")
+    assert (Name.Label, "?goal") in tokens
+    assert not any(t is Name and v == "goal" for t, v in tokens)
+
+
+def test_only_declarations_create_definition_anchors():
+    src = "#def example (x : Unit) : x = x := refl\n#check mod ♭ unit : ♭ Unit\n"
+    assert [v for t, v in lex(src) if t is Name.Function] == ["example"]
+
+
+def test_legacy_modal_brackets():
+    tokens = lex("<| ♭ | A |>")
+    assert (Punctuation, "<|") in tokens
+    assert (Punctuation, "|>") in tokens
 
 
 def test_string_literal():
@@ -199,104 +208,109 @@ def test_string_literal():
     assert (String, "name") in tokens
 
 
+def test_escaped_quote_does_not_end_string():
+    src = '#set-option "name" = "a\\"b"\n'
+    tokens = lex(src)
+    assert (String.Escape, r'\"') in tokens
+    assert "".join(v for _, v in tokens) == src
+
+
 def test_lambda_abstraction():
-    """Lambdas: the leading `\\` and the parameter list should be tokenised."""
     tokens = lex("foo := \\ x y -> z\n")
-    # The lambda rule emits Punctuation for `\\` plus optional whitespace.
-    assert any(t == Punctuation and "\\" in v for t, v in tokens)
+    assert (Operator, "\\") in tokens
+    assert (Operator, "->") in tokens
 
 
-# ---------------------------------------------------------------------------
-# Regression against real-world fixtures from sHoTT
-# ---------------------------------------------------------------------------
+def test_data_match_and_reascription_syntax():
+    src = """#data nat := zero | suc (n : nat)
+#define plus (n m : nat) : nat := match n (zero => m | suc k ih => suc ih)
+  eliminate with ind-nat : (C : nat -> U) -> U
+  compute with compute-nat : (C : nat -> U) -> U
+"""
+    tokens = lex(src)
+    expected = [
+        (Name.Decorator, "#data"),
+        (Name.Class, "nat"),
+        (Keyword, "match"),
+        (Operator, "=>"),
+        (Keyword, "eliminate"),
+        (Keyword, "compute"),
+        (Keyword, "with"),
+    ]
+    assert all(token in tokens for token in expected)
+
+
+def test_non_builtin_unicode_symbols_are_plain_names():
+    tokens = lex("𝒰 ⋆\n")
+    assert (Name, "𝒰") in tokens
+    assert (Name, "⋆") in tokens
+    assert not any(t is Keyword.Type or t is Name.Constant for t, _ in tokens)
+
 
 @pytest.mark.parametrize("fixture", ["common.rzk", "modalities.rzk", "block-comments.rzk"])
 def test_fixture_produces_no_error_tokens(fixture):
-    """Catch-all guarantees no Token.Error tokens are emitted."""
-    src = (FIXTURES / fixture).read_text()
-    error_tokens = [(t, v) for t, v in lex(src) if t is Token.Error]
+    src = (FIXTURES / fixture).read_text(encoding="utf-8")
+    tokens = list(RzkLexer().get_tokens_unprocessed(src))
+    assert "".join(v for _, _, v in tokens) == src
+    error_tokens = [(t, v) for _, t, v in tokens if t is Token.Error]
     assert error_tokens == [], f"unexpected Error tokens: {error_tokens!r}"
 
 
 def test_block_comments_swallow_tricky_content():
-    """Block comments must hide all interior would-be tokens.
-
-    The fixture has many directive-, keyword-, modality- and operator-shaped
-    fragments inside `{- ... -}` blocks and exactly one real piece of code
-    outside any comment (`#define real-define : U := refl`). For each token
-    that *only* appears inside a block comment, the lexer must report zero
-    occurrences; for the positive control, exactly one.
-    """
-    src = (FIXTURES / "block-comments.rzk").read_text()
+    src = (FIXTURES / "block-comments.rzk").read_text(encoding="utf-8")
     tokens = lex(src)
 
     def count(tok_type, value):
         return sum(1 for t, v in tokens if t is tok_type and v == value)
 
     inside_only = [
-        # directives
         (Name.Decorator, "#lang"),
         (Name.Decorator, "#section"),
         (Name.Decorator, "#end"),
         (Name.Decorator, "#check"),
-        # modal-area keywords
-        (Keyword, "let mod"),
-        (Name.Function, "mod"),
+        (Keyword, "let"),
+        (Keyword, "mod"),
         (Generic.Error, "$extract$"),
-        (Punctuation, "<|"),
-        (Punctuation, "|>"),
-        # builtin types
         (Keyword.Type, "CUBE"),
         (Keyword.Type, "TOPE"),
         (Keyword.Type, "Unit"),
-        (Keyword.Type, "𝒰"),
         (Keyword.Type, "Sigma"),
         (Keyword.Type, "∑"),
         (Keyword.Type, "Σ"),
-        # builtin functions (incl. modal inversions)
-        (String, "recOR"),
-        (String, "recBOT"),
-        (String, "idJ"),
-        (String, "invᵒᵖ"),
-        (String, "flip_op"),
-        # modalities
-        (Name.Decorator, "♭"),
-        (Name.Decorator, "♯"),
-        (Name.Decorator, "ᵒᵖ"),
-        (Name.Decorator, "_b"),
-        (Name.Decorator, "_op"),
-        # tope operators
-        (String.Other, "==="),
-        (String.Other, "≡"),
-        # misc
-        (Keyword.Reserved, "as"),
-        (Name.Builtin.Pseudo, "?"),
+        (Name.Builtin, "recOR"),
+        (Name.Builtin, "recBOT"),
+        (Name.Builtin, "idJ"),
+        (Name.Builtin, "invᵒᵖ"),
+        (Name.Builtin, "flip_op"),
+        (Name.Attribute, "♭"),
+        (Name.Attribute, "♯"),
+        (Name.Attribute, "ᵒᵖ"),
+        (Name.Attribute, "_b"),
+        (Name.Attribute, "_op"),
+        (Operator, "==="),
+        (Operator, "≡"),
+        (Keyword, "as"),
+        (Name.Label, "?"),
     ]
     leaked = [(t, v) for (t, v) in inside_only if count(t, v) > 0]
     assert leaked == [], f"leaked from block comments: {leaked!r}"
 
-    # Positive control: the one real piece of code must still be tokenised.
-    assert count(Keyword.Reserved, "#define") == 1
+    assert count(Name.Decorator, "#define") == 1
     assert count(Name.Function, "real-define") == 1
     assert count(Keyword.Type, "U") == 1
-    assert count(String, "refl") == 1
+    assert count(Name.Builtin, "refl") == 1
 
 
-def test_modal_fixture_exercises_modal_features():
-    """The diruniv fixture must light up the modal-specific rules."""
-    src = (FIXTURES / "modalities.rzk").read_text()
-    tokens = lex(src)
-    types_and_values = set(tokens)
+def test_modal_fixture_exercises_current_modal_features():
+    src = (FIXTURES / "modalities.rzk").read_text(encoding="utf-8")
+    types_and_values = set(lex(src))
 
-    # Modal type bracketing
-    assert (Punctuation, "<|") in types_and_values
-    assert (Punctuation, "|>") in types_and_values
-    # Unicode modalities used in the fixture
-    assert (Name.Decorator, "♭") in types_and_values
-    assert (Name.Decorator, "♯") in types_and_values
-    assert (Name.Decorator, "ᵒᵖ") in types_and_values
-    # mod application and let mod
-    assert (Name.Function, "mod") in types_and_values
-    assert (Keyword, "let mod") in types_and_values
-    # `in` (paired with let mod) appears in this file
+    assert (Name.Attribute, ":♭") in types_and_values
+    assert (Name.Attribute, ":ᵒᵖ") in types_and_values
+    assert (Name.Attribute, "♭") in types_and_values
+    assert (Name.Attribute, "♯") in types_and_values
+    assert (Name.Attribute, "ᵒᵖ") in types_and_values
+    assert (Keyword, "mod") in types_and_values
+    assert (Keyword, "let") in types_and_values
     assert (Keyword, "in") in types_and_values
+    assert not any(t is Punctuation and v in {"<|", "|>"} for t, v in types_and_values)
