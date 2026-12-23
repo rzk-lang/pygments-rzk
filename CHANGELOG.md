@@ -6,17 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## v0.1.7 — 2026-12-23
 
-### Highlighting ([#4](https://github.com/rzk-lang/pygments-rzk/pull/4))
+Lexer additions:
 
-- Highlight `#data` declarations, `match` branches, and ASCII and Unicode operators such as `=>` and `⇒`.
-- Distinguish variables in the tope of a shape restriction such as `(t : 2 | t ≡ 0₂)`. Highlight named holes such as `?goal` as a single token.
-- Highlight `mod` as a keyword. This prevents [mkdocs-plugin-rzk](https://github.com/rzk-lang/mkdocs-plugin-rzk) from creating a definition link for each occurrence.
+- Support `#data` declarations and pattern matching with `match` and `into` (see [#4](https://github.com/rzk-lang/pygments-rzk/pull/4)).
+- Support function arrows (`→`, `->`), branch arrows (`⇒`, `=>`), and restriction arrows (`↦`, `|->`).
+- Support the directed interval `𝕀` (`II`) and its endpoints `0ᵢ` and `1ᵢ` (`0_I` and `1_I`).
+- Highlight variables in the tope of a shape restriction, e.g. the second `t` in `(t : 2 | t ≡ 0₂)`.
+- Highlight a named hole such as `?goal` as a single token (`Name.Label`).
+
+Lexer fixes:
+
+- Highlight `mod` as `Keyword` so [mkdocs-plugin-rzk](https://github.com/rzk-lang/mkdocs-plugin-rzk) no longer creates a definition link for each occurrence.
 - Treat `𝒰` and `⋆` as ordinary identifiers, in line with the [Rzk grammar](https://github.com/rzk-lang/rzk/blob/44846bfb/rzk/grammar/Syntax.cf).
-- Preserve blank lines after `#lang` and recognise line comments at the end of a file without a final newline.
+- Preserve blank lines after the `#lang` directive.
+- Recognise a line comment at the end of a file without a final newline.
 
-### Packaging
+Other:
 
-- Include the tests and their Rzk fixtures in the source distribution. The wheel no longer installs a top-level `tests` package.
+- Include the Rzk test fixtures in the source distribution.
+- Exclude the top-level `tests` package from the wheel.
 
 ## v0.1.6 — 2026-05-31
 
