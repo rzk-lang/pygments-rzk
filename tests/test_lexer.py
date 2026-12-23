@@ -52,7 +52,9 @@ def test_block_comment_with_inner_braces():
 
 
 def test_lang_directive():
-    tokens = lex("#lang rzk-1\n")
+    src = "#lang rzk-1\n\n#data bool := false | true\n"
+    tokens = lex(src)
+    assert "".join(v for _, v in tokens) == src
     assert (Name.Decorator, "#lang") in tokens
     assert (Name.Namespace, "rzk-1") in tokens
 
