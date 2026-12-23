@@ -191,6 +191,24 @@ def test_named_hole_is_one_token():
     assert not any(t is Name and v == "goal" for t, v in tokens)
 
 
+@pytest.mark.parametrize("colon", [":", ":♭", ":_op"])
+def test_shape_restriction_highlights_only_the_tope(colon):
+    src = f"(t {colon} 2 | (t ≡ 0₂) ∨ (φ t ∧ ?goal)) → A"
+    tokens = lex(src)
+    assert [v for t, v in tokens if t is String.Interpol] == ["t", "φ", "t"]
+    assert (Name.Constant, "0₂") in tokens
+    assert (Operator, "≡") in tokens
+    assert (Name.Label, "?goal") in tokens
+    assert (Name, "A") in tokens
+
+
+def test_match_branches_and_ascii_arrows_do_not_start_topes():
+    src = "match x (left a ⇒ (a : A) | right b ⇒ b)\n(x : A [φ |-> a]) → B"
+    tokens = lex(src)
+    assert (Operator, "|->") in tokens
+    assert not any(t is String.Interpol for t, _ in tokens)
+
+
 def test_only_declarations_create_definition_anchors():
     src = "#def example (x : Unit) : x = x := refl\n#check mod ♭ unit : ♭ Unit\n"
     assert [v for t, v in lex(src) if t is Name.Function] == ["example"]

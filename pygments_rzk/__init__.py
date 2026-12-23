@@ -12,7 +12,7 @@
 """
 
 import pygments.lexer
-from pygments.lexer import bygroups
+from pygments.lexer import bygroups, include
 from pygments.token import (
     Comment, Generic, Keyword, Name, Operator, Punctuation, String, Text,
 )
@@ -23,6 +23,7 @@ __all__ = ["RzkLexer"]
 # VarIdentToken and HoleIdentToken share the same continuation characters.
 IDENT_REST = r'\\;,#"\]\[)(}{><|\s'
 IDENT = r'(?![-?!.])[^' + IDENT_REST + r'][^' + IDENT_REST + r']*'
+MODALITY = r'(?:♭|♯|ᵒᵖ|_b|_#|_op|_id)'
 
 
 def bounded(pattern):
@@ -43,6 +44,32 @@ class RzkLexer(pygments.lexer.RegexLexer):
 
     tokens = {
         'root': [
+            (r'\(', Punctuation, 'group'),
+            include('common'),
+            (IDENT, Name),
+            (r'.', Text),
+        ],
+        # In (t : I | φ), the colon and bar must be at the same depth.
+        # A match branch also uses a bar, and |-> starts a restriction body.
+        'group': [
+            (r'\)', Punctuation, '#pop'),
+            (bounded(':'), Operator, ('#pop', 'parameter')),
+            (bounded(':' + MODALITY), Name.Attribute, ('#pop', 'parameter')),
+            include('root'),
+        ],
+        'parameter': [
+            (r'\)', Punctuation, '#pop'),
+            (r'\|(?!->|>)', Operator, ('#pop', 'tope')),
+            include('root'),
+        ],
+        'tope': [
+            (r'\(', Punctuation, '#push'),
+            (r'\)', Punctuation, '#pop'),
+            include('common'),
+            (IDENT, String.Interpol),
+            (r'.', Text),
+        ],
+        'common': [
             (r'\s+', Text),
             (r'--[^\n]*(?:\n|$)', Comment),
             (r'\{-', Comment.Multiline, 'block-comment'),
@@ -71,7 +98,7 @@ class RzkLexer(pygments.lexer.RegexLexer):
                      r'inv_op|uninv_op|flip_op|unflip_op'),
              Name.Builtin),
 
-            (bounded(r':?(?:♭|♯|ᵒᵖ|_b|_#|_op|_id)'), Name.Attribute),
+            (bounded(r':?' + MODALITY), Name.Attribute),
 
             (r'=_{', Operator),
             (bounded(r':=|->|→|\|->|↦|===|≡|<=|≤|/\\|\\/|∧|∨|=>|⇒|'
@@ -82,9 +109,6 @@ class RzkLexer(pygments.lexer.RegexLexer):
             (r'[*/\\|]', Operator),
             (r'[()\[\]{};,]', Punctuation),
             (r'_{', Punctuation),
-
-            (IDENT, Name),
-            (r'.', Text),
         ],
         'string': [
             (r'\\.', String.Escape),
