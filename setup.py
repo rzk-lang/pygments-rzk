@@ -1,6 +1,6 @@
 #!/usr/bin/python
 
-from setuptools import setup, find_packages
+from setuptools import setup
 
 setup(
     name='pygments-rzk',
@@ -16,7 +16,7 @@ setup(
 
     url='https://github.com/rzk-lang/pygments-rzk',
 
-    packages=find_packages(),
+    packages=['pygments_rzk'],
     install_requires=['pygments >= 1.4'],
 
     entry_points='''[pygments.lexers]
